@@ -228,6 +228,87 @@ function createWindow(): void {
         }
       })();
     `);
+
+    // Intercept Web Notifications API to capture notification data
+    win.webContents.executeJavaScript(`
+      (function() {
+        console.log('[Messengerify] Notification capture system initialized');
+
+        // Store original Notification constructor
+        const OriginalNotification = window.Notification;
+
+        // Load existing notifications from localStorage
+        function getStoredNotifications() {
+          try {
+            const stored = localStorage.getItem('messengerify_notifications');
+            return stored ? JSON.parse(stored) : [];
+          } catch (e) {
+            console.error('[Messengerify] Error loading notifications:', e);
+            return [];
+          }
+        }
+
+        // Save notification to localStorage
+        function saveNotification(notification) {
+          try {
+            const notifications = getStoredNotifications();
+            notifications.push(notification);
+
+            // Keep only the last 1000 notifications to avoid storage issues
+            if (notifications.length > 1000) {
+              notifications.shift();
+            }
+
+            localStorage.setItem('messengerify_notifications', JSON.stringify(notifications));
+            console.log('[Messengerify] Notification saved to localStorage');
+          } catch (e) {
+            console.error('[Messengerify] Error saving notification:', e);
+          }
+        }
+
+        // Override the Notification constructor
+        window.Notification = function(title, options) {
+          // Capture notification data
+          const notificationData = {
+            person: title,
+            content: options?.body || '',
+            time: new Date().toISOString(),
+            icon: options?.icon || '',
+            tag: options?.tag || ''
+          };
+
+          // Log to console
+          console.log('[Messengerify] New notification captured:', notificationData);
+
+          // Save to localStorage
+          saveNotification(notificationData);
+
+          // Create and return the original notification
+          return new OriginalNotification(title, options);
+        };
+
+        // Copy static properties from original constructor
+        window.Notification.permission = OriginalNotification.permission;
+        window.Notification.requestPermission = OriginalNotification.requestPermission.bind(OriginalNotification);
+
+        // Expose utility function to view stored notifications
+        window.viewNotifications = function() {
+          const notifications = getStoredNotifications();
+          console.log('[Messengerify] Stored notifications (' + notifications.length + '):');
+          console.table(notifications);
+          return notifications;
+        };
+
+        // Expose utility function to clear stored notifications
+        window.clearNotifications = function() {
+          localStorage.removeItem('messengerify_notifications');
+          console.log('[Messengerify] All notifications cleared');
+        };
+
+        console.log('[Messengerify] Type viewNotifications() to see stored notifications');
+        console.log('[Messengerify] Type clearNotifications() to clear all stored notifications');
+      })();
+    `);
   });
 
   // Open dev tools with F12 or Cmd+Option+I (Ctrl+Shift+I on Windows/Linux)
