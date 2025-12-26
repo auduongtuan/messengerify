@@ -75,7 +75,7 @@
   "license": "MIT",
   "productName": "Messengerify",
   "scripts": {
-    "compile": "tsc",
+    "compile": "tsc && cp -r src/styles dist/styles",
     "start": "npm run compile && electron .",
     "dev": "npm run compile && electron .",
     "build": "npm run compile && electron-builder",
