@@ -72,35 +72,41 @@ export function getPhotoDetectorScript(): string {
       console.log('[Messengerify] 🔍 Looking for images in conversation...');
 
       // Wait a bit for images to load
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      await new Promise(resolve => setTimeout(resolve, 1500));
 
-      // Try multiple selectors for images
-      const imageSelectors = [
-        '[role="main"] img[src*="scontent"]',
-        '[role="main"] img[src*="fbcdn"]',
-        '[role="main"] img[data-visualcompletion="media-vc-image"]'
-      ];
+      // Look specifically for message photos (they have alt="Open photo")
+      const messagePhotos = Array.from(document.querySelectorAll('[role="main"] img[alt="Open photo"]'));
 
-      let images = [];
-      for (const selector of imageSelectors) {
-        images = Array.from(document.querySelectorAll(selector));
-        if (images.length > 0) {
-          console.log(\`[Messengerify] Found \${images.length} images using selector: \${selector}\`);
-          break;
-        }
+      if (messagePhotos.length > 0) {
+        console.log(\`[Messengerify] Found \${messagePhotos.length} message photo(s)\`);
+        // Get the last (latest) photo
+        const latestImage = messagePhotos[messagePhotos.length - 1];
+        const imageUrl = latestImage.src || latestImage.getAttribute('src');
+        console.log('[Messengerify] ✅ Found message photo:', imageUrl);
+        return imageUrl;
       }
 
-      if (images.length === 0) {
-        console.error('[Messengerify] ❌ No images found in conversation');
-        return null;
+      // Fallback: look for large images (excluding avatars)
+      console.log('[Messengerify] No images with alt="Open photo", trying fallback...');
+      const allImages = Array.from(document.querySelectorAll('[role="main"] img[src*="fbcdn"]'));
+
+      const largeImages = allImages.filter(img => {
+        const width = img.naturalWidth || img.width;
+        const height = img.naturalHeight || img.height;
+        // Message photos are usually 480x480 or larger
+        return width >= 200 && height >= 200;
+      });
+
+      if (largeImages.length > 0) {
+        console.log(\`[Messengerify] Found \${largeImages.length} large image(s) via fallback\`);
+        const latestImage = largeImages[largeImages.length - 1];
+        const imageUrl = latestImage.src || latestImage.getAttribute('src');
+        console.log('[Messengerify] ✅ Found image:', imageUrl);
+        return imageUrl;
       }
 
-      // Get the last (latest) image
-      const latestImage = images[images.length - 1];
-      const imageUrl = latestImage.src || latestImage.getAttribute('src');
-
-      console.log('[Messengerify] ✅ Found image:', imageUrl);
-      return imageUrl;
+      console.error('[Messengerify] ❌ No message images found');
+      return null;
     } catch (error) {
       console.error('[Messengerify] ❌ Error finding image:', error);
       return null;
