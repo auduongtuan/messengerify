@@ -1,0 +1,26 @@
+/* Draggable area at the top of the window */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  -webkit-app-region: drag;
+  z-index: 9999;
+  background: transparent;
+}
+
+/* Add margin to inbox switcher to account for draggable area */
+[aria-label="Inbox switcher"][role="navigation"] {
+  margin-top: 16px !important;
+}
+
+[aria-label="Inbox switcher"][role="navigation"] > div {
+  margin-top: 0 !important;
+}
+
+/* Adjust media viewer close button position */
+div[aria-label="Media viewer"] div[aria-label="Close"] {
+  margin-top: 24px;
+}

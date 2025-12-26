@@ -1,0 +1,172 @@
+/**
+ * Photo Detection and Download Script
+ *
+ * This script listens for new messages and automatically downloads photos
+ * when detected.
+ */
+
+export function getPhotoDetectorScript(): string {
+  return `
+(function() {
+  console.log('[Messengerify] Photo detector initialized');
+
+  // Patterns to detect photo messages
+  const photoPatterns = [
+    /sent (a photo|an image)/i,
+    /sent \\d+ photos?/i,
+    /shared (a photo|an image)/i,
+    /gửi (một hình ảnh|ảnh)/i  // Vietnamese
+  ];
+
+  // Check if message content indicates a photo
+  function isPhotoMessage(content) {
+    return photoPatterns.some(pattern => pattern.test(content));
+  }
+
+  // Wait for an element to appear in the DOM
+  function waitForElement(selector, timeout = 5000) {
+    return new Promise((resolve, reject) => {
+      const startTime = Date.now();
+
+      const checkElement = () => {
+        const element = document.querySelector(selector);
+        if (element) {
+          resolve(element);
+        } else if (Date.now() - startTime > timeout) {
+          reject(new Error(\`Element \${selector} not found within \${timeout}ms\`));
+        } else {
+          setTimeout(checkElement, 100);
+        }
+      };
+
+      checkElement();
+    });
+  }
+
+  // Navigate to a conversation by clicking it
+  async function navigateToConversation(conversationElement) {
+    try {
+      console.log('[Messengerify] 📂 Navigating to conversation...');
+      const link = conversationElement.querySelector('[role="link"]');
+
+      if (!link) {
+        console.error('[Messengerify] ❌ No clickable link found in conversation');
+        return false;
+      }
+
+      link.click();
+
+      // Wait for the conversation to load
+      await waitForElement('[role="main"]', 3000);
+      console.log('[Messengerify] ✅ Conversation loaded');
+      return true;
+    } catch (error) {
+      console.error('[Messengerify] ❌ Error navigating to conversation:', error);
+      return false;
+    }
+  }
+
+  // Find and extract image URL from the conversation
+  async function findLatestImage() {
+    try {
+      console.log('[Messengerify] 🔍 Looking for images in conversation...');
+
+      // Wait a bit for images to load
+      await new Promise(resolve => setTimeout(resolve, 1000));
+
+      // Try multiple selectors for images
+      const imageSelectors = [
+        '[role="main"] img[src*="scontent"]',
+        '[role="main"] img[src*="fbcdn"]',
+        '[role="main"] img[data-visualcompletion="media-vc-image"]'
+      ];
+
+      let images = [];
+      for (const selector of imageSelectors) {
+        images = Array.from(document.querySelectorAll(selector));
+        if (images.length > 0) {
+          console.log(\`[Messengerify] Found \${images.length} images using selector: \${selector}\`);
+          break;
+        }
+      }
+
+      if (images.length === 0) {
+        console.error('[Messengerify] ❌ No images found in conversation');
+        return null;
+      }
+
+      // Get the last (latest) image
+      const latestImage = images[images.length - 1];
+      const imageUrl = latestImage.src || latestImage.getAttribute('src');
+
+      console.log('[Messengerify] ✅ Found image:', imageUrl);
+      return imageUrl;
+    } catch (error) {
+      console.error('[Messengerify] ❌ Error finding image:', error);
+      return null;
+    }
+  }
+
+  // Handle photo message detection
+  async function handlePhotoMessage(messageData) {
+    console.log('[Messengerify] ========================================');
+    console.log('[Messengerify] 📸 PHOTO MESSAGE DETECTED');
+    console.log('[Messengerify] From:', messageData.person);
+    console.log('[Messengerify] Content:', messageData.content);
+    console.log('[Messengerify] ========================================');
+
+    try {
+      // Navigate to the conversation
+      const navigated = await navigateToConversation(messageData.element);
+      if (!navigated) {
+        console.error('[Messengerify] ❌ Failed to navigate to conversation');
+        return;
+      }
+
+      // Find the latest image
+      const imageUrl = await findLatestImage();
+      if (!imageUrl) {
+        console.error('[Messengerify] ❌ No image URL found');
+        return;
+      }
+
+      // Queue download request for main process to poll
+      console.log('[Messengerify] 📥 Queueing download request...');
+
+      // Create a sanitized timestamp
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const sanitizedPerson = messageData.person.replace(/[^a-zA-Z0-9]/g, '');
+
+      // Initialize download queue if it doesn't exist
+      if (!window.__messengerifyDownloadQueue) {
+        window.__messengerifyDownloadQueue = [];
+      }
+
+      // Add to download queue
+      window.__messengerifyDownloadQueue.push({
+        url: imageUrl,
+        person: sanitizedPerson,
+        timestamp: timestamp
+      });
+
+      console.log('[Messengerify] ✅ Download request queued');
+      console.log('[Messengerify] Queue length:', window.__messengerifyDownloadQueue.length);
+    } catch (error) {
+      console.error('[Messengerify] ❌ Error handling photo message:', error);
+    }
+  }
+
+  // Listen for new messages
+  window.addEventListener('messengerify:message', (event) => {
+    const messageData = event.detail;
+
+    // Check if this is a photo message
+    if (isPhotoMessage(messageData.content)) {
+      handlePhotoMessage(messageData);
+    }
+  });
+
+  console.log('[Messengerify] 🎯 Photo detector active');
+})();
+  `.trim();
+}
