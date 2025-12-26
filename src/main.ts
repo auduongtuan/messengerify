@@ -58,17 +58,89 @@ function createWindow(): void {
   console.log('userData path:', app.getPath('userData'));
   console.log('Session persist path:', app.getPath('sessionData'));
 
-  win.loadURL('https://www.messenger.com');
+  // Force enable notification permissions
+  win.webContents.session.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (permission === 'notifications') {
+      console.log('[Messengerify] Notification permission requested - auto-granting');
+      callback(true);
+    } else {
+      console.log('[Messengerify] Permission requested:', permission);
+      callback(false);
+    }
+  });
 
-  // Open external links in default browser
+  // Check login state before loading URL
+  win.webContents.session.cookies.get({ name: 'c_user' }).then(cookies => {
+    const isLoggedIn = cookies.length > 0;
+    const url = isLoggedIn ? 'https://www.messenger.com' : 'https://www.messenger.com/login';
+    console.log('[Messengerify] Initial load - Login state:', isLoggedIn ? 'LOGGED IN' : 'NOT LOGGED IN');
+    console.log('[Messengerify] Loading URL:', url);
+    win.loadURL(url);
+  }).catch(error => {
+    console.log('[Messengerify] Error checking initial login state:', error);
+    // Fallback to login page on error
+    win.loadURL('https://www.messenger.com/login');
+  });
+
+  // Cache login state for synchronous checks
+  let userLoggedIn = false;
+
+  // Helper function to check if user is logged in by checking c_user cookie
+  const checkLoginState = async (): Promise<boolean> => {
+    try {
+      const cookies = await win.webContents.session.cookies.get({ name: 'c_user' });
+      const loggedIn = cookies.length > 0;
+      userLoggedIn = loggedIn;
+      console.log('[Messengerify] Login state updated:', loggedIn ? 'LOGGED IN' : 'NOT LOGGED IN');
+      if (loggedIn && cookies[0]) {
+        console.log('[Messengerify] c_user cookie value:', cookies[0].value);
+      }
+      return loggedIn;
+    } catch (error) {
+      console.log('[Messengerify] Error checking login state:', error);
+      userLoggedIn = false;
+      return false;
+    }
+  };
+
+  // Check login state initially after page loads
+  win.webContents.on('did-finish-load', () => {
+    console.log('[Messengerify] Page loaded, checking login state...');
+    checkLoginState();
+  });
+
+  // Update login state when cookies change
+  win.webContents.session.cookies.on('changed', (event, cookie) => {
+    if (cookie.name === 'c_user') {
+      console.log('[Messengerify] c_user cookie changed, rechecking login state...');
+      checkLoginState();
+    }
+  });
+
+  // Open external links in default browser (only when logged in)
   win.webContents.setWindowOpenHandler(({ url }) => {
     // If it's a messenger.com URL, allow it in the app
     if (url.startsWith('https://www.messenger.com') || url.startsWith('https://messenger.com')) {
       return { action: 'allow' };
     }
-    // Otherwise, open in external browser
-    shell.openExternal(url);
-    return { action: 'deny' };
+
+    // Allow Facebook auth domains during login flow
+    if (!userLoggedIn && (
+      url.startsWith('https://www.facebook.com') ||
+      url.startsWith('https://facebook.com') ||
+      url.startsWith('https://accountkit.com')
+    )) {
+      return { action: 'allow' };
+    }
+
+    // If logged in, open external links in default browser
+    if (userLoggedIn) {
+      shell.openExternal(url);
+      return { action: 'deny' };
+    }
+
+    // If not logged in, allow (for login/signup flows)
+    return { action: 'allow' };
   });
 
   // Handle navigation attempts (clicking links)
@@ -77,9 +149,23 @@ function createWindow(): void {
     if (url.startsWith('https://www.messenger.com') || url.startsWith('https://messenger.com')) {
       return;
     }
-    // Prevent navigation and open in external browser instead
-    event.preventDefault();
-    shell.openExternal(url);
+
+    // Allow Facebook auth domains during login flow
+    if (!userLoggedIn && (
+      url.startsWith('https://www.facebook.com') ||
+      url.startsWith('https://facebook.com') ||
+      url.startsWith('https://accountkit.com')
+    )) {
+      return;
+    }
+
+    // If logged in, prevent navigation to external sites
+    // (target="_blank" links are already handled by setWindowOpenHandler)
+    if (userLoggedIn) {
+      event.preventDefault();
+      console.log('[Messengerify] Prevented navigation to external URL:', url);
+    }
+    // If not logged in, allow navigation (for login/signup flows)
   });
 
   // Context menu handler
@@ -229,21 +315,27 @@ function createWindow(): void {
       })();
     `);
 
-    // Intercept Web Notifications API to capture notification data
+    // Detect new messages via DOM mutation observer
+    // (Messenger.com no longer uses Web Notifications API)
     win.webContents.executeJavaScript(`
       (function() {
-        console.log('[Messengerify] Notification capture system initialized');
-
-        // Store original Notification constructor
-        const OriginalNotification = window.Notification;
+        console.log('[Messengerify] ========================================');
+        console.log('[Messengerify] Message detection system initialized');
+        console.log('[Messengerify] Using DOM mutation observer (Messenger no longer uses Notification API)');
+        console.log('[Messengerify] ========================================');
 
         // Load existing notifications from localStorage
         function getStoredNotifications() {
           try {
-            const stored = localStorage.getItem('messengerify_notifications');
-            return stored ? JSON.parse(stored) : [];
+            const key = 'messengerify_notifications';
+            const stored = localStorage.getItem(key);
+            console.log('[Messengerify] 🔍 Reading from localStorage key:', key);
+            console.log('[Messengerify] 🔍 Raw stored value:', stored);
+            const parsed = stored ? JSON.parse(stored) : [];
+            console.log('[Messengerify] 🔍 Parsed notifications count:', parsed.length);
+            return parsed;
           } catch (e) {
-            console.error('[Messengerify] Error loading notifications:', e);
+            console.error('[Messengerify] ❌ Error loading notifications:', e);
             return [];
           }
         }
@@ -251,62 +343,289 @@ function createWindow(): void {
         // Save notification to localStorage
         function saveNotification(notification) {
           try {
+            const key = 'messengerify_notifications';
+            console.log('[Messengerify] 💾 Saving notification:', notification);
+
             const notifications = getStoredNotifications();
+            console.log('[Messengerify] 💾 Current count before save:', notifications.length);
+
             notifications.push(notification);
+            console.log('[Messengerify] 💾 New count after push:', notifications.length);
 
             // Keep only the last 1000 notifications to avoid storage issues
             if (notifications.length > 1000) {
               notifications.shift();
             }
 
-            localStorage.setItem('messengerify_notifications', JSON.stringify(notifications));
-            console.log('[Messengerify] Notification saved to localStorage');
+            const serialized = JSON.stringify(notifications);
+            console.log('[Messengerify] 💾 Serialized data length:', serialized.length);
+
+            localStorage.setItem(key, serialized);
+            console.log('[Messengerify] ✅ Notification saved to localStorage');
+
+            // Verify it was saved
+            const verification = localStorage.getItem(key);
+            console.log('[Messengerify] 🔍 Verification read:', verification ? 'SUCCESS' : 'FAILED');
           } catch (e) {
-            console.error('[Messengerify] Error saving notification:', e);
+            console.error('[Messengerify] ❌ Error saving notification:', e);
           }
         }
 
-        // Override the Notification constructor
-        window.Notification = function(title, options) {
-          // Capture notification data
+        // Track already-seen messages to avoid duplicates
+        const seenMessages = new Set();
+
+        // Extract message data from conversation element
+        function extractMessageData(conversationElement) {
+          try {
+            // Try to find the sender name
+            const nameElement = conversationElement.querySelector('[role="link"] span[dir="auto"]') ||
+                                conversationElement.querySelector('span[dir="auto"]');
+            const person = nameElement ? nameElement.textContent.trim() : 'Unknown';
+
+            // Try to find the message content
+            const messageElement = conversationElement.querySelector('span[dir="auto"]:not([role="link"] span)') ||
+                                   conversationElement.querySelectorAll('span[dir="auto"]')[1];
+            const content = messageElement ? messageElement.textContent.trim() : '';
+
+            // Try to find the timestamp
+            const timeElement = conversationElement.querySelector('span[aria-label]');
+            const timeLabel = timeElement ? timeElement.getAttribute('aria-label') : '';
+
+            // Create a unique identifier for this message
+            const messageId = person + '|' + content + '|' + timeLabel;
+
+            return {
+              person,
+              content,
+              time: new Date().toISOString(),
+              timeLabel,
+              messageId
+            };
+          } catch (error) {
+            console.error('[Messengerify] Error extracting message data:', error);
+            return null;
+          }
+        }
+
+        // Handle new message detection
+        function handleNewMessage(conversationElement) {
+          const messageData = extractMessageData(conversationElement);
+
+          if (!messageData || !messageData.person || !messageData.content) {
+            return; // Skip invalid messages
+          }
+
+          // Skip if we've already seen this message
+          if (seenMessages.has(messageData.messageId)) {
+            return;
+          }
+
+          seenMessages.add(messageData.messageId);
+
+          // Keep seenMessages set from growing too large
+          if (seenMessages.size > 500) {
+            const firstItem = seenMessages.values().next().value;
+            seenMessages.delete(firstItem);
+          }
+
+          console.log('[Messengerify] ========================================');
+          console.log('[Messengerify] 🔔 NEW MESSAGE DETECTED');
+          console.log('[Messengerify] Person:', messageData.person);
+          console.log('[Messengerify] Content:', messageData.content);
+          console.log('[Messengerify] Time:', messageData.timeLabel);
+          console.log('[Messengerify] ========================================');
+
+          // Save notification
           const notificationData = {
-            person: title,
-            content: options?.body || '',
-            time: new Date().toISOString(),
-            icon: options?.icon || '',
-            tag: options?.tag || ''
+            person: messageData.person,
+            content: messageData.content,
+            time: messageData.time,
+            timeLabel: messageData.timeLabel
           };
 
-          // Log to console
-          console.log('[Messengerify] New notification captured:', notificationData);
-
-          // Save to localStorage
           saveNotification(notificationData);
+          console.log('[Messengerify] Message saved to localStorage (total:', getStoredNotifications().length, ')');
+        }
 
-          // Create and return the original notification
-          return new OriginalNotification(title, options);
-        };
+        // Set up mutation observer to watch for new messages
+        function setupMessageObserver() {
+          // Find the conversation list container
+          const findConversationList = () => {
+            // Try multiple selectors for the conversation list
+            return document.querySelector('[role="navigation"] [role="grid"]') ||
+                   document.querySelector('[aria-label*="Chats"] [role="grid"]') ||
+                   document.querySelector('[role="grid"]');
+          };
 
-        // Copy static properties from original constructor
-        window.Notification.permission = OriginalNotification.permission;
-        window.Notification.requestPermission = OriginalNotification.requestPermission.bind(OriginalNotification);
+          const conversationList = findConversationList();
+
+          if (!conversationList) {
+            console.log('[Messengerify] Conversation list not found yet, will retry...');
+            setTimeout(setupMessageObserver, 2000);
+            return;
+          }
+
+          console.log('[Messengerify] ✅ Found conversation list, starting observer');
+
+          // Store previous first conversation to detect reordering
+          let previousFirstConversation = null;
+          let previousFirstMessageText = '';
+
+          const observer = new MutationObserver((mutations) => {
+            console.log('[Messengerify] 🔍 Observer triggered, mutations:', mutations.length);
+
+            // Get the first conversation in the list
+            const firstConversation = conversationList.querySelector('[role="row"]');
+
+            if (!firstConversation) {
+              console.log('[Messengerify] ⚠️  No first conversation found');
+              return;
+            }
+
+            // Get current message text from first conversation
+            const messageElements = firstConversation.querySelectorAll('span[dir="auto"]');
+            const currentMessageText = messageElements.length > 1 ? messageElements[1].textContent : '';
+
+            // Check if a new conversation appeared at the top (indicates new message)
+            if (previousFirstConversation && firstConversation !== previousFirstConversation) {
+              console.log('[Messengerify] 📬 Conversation reordered - new message detected');
+              handleNewMessage(firstConversation);
+              previousFirstMessageText = currentMessageText;
+            }
+            // Check if the message text changed (new message in same conversation)
+            else if (previousFirstConversation && currentMessageText !== previousFirstMessageText && previousFirstMessageText !== '') {
+              console.log('[Messengerify] 📬 Message text changed - new message detected');
+              console.log('[Messengerify] Old text:', previousFirstMessageText);
+              console.log('[Messengerify] New text:', currentMessageText);
+              handleNewMessage(firstConversation);
+              previousFirstMessageText = currentMessageText;
+            }
+            else if (previousFirstConversation) {
+              console.log('[Messengerify] 👀 First conversation unchanged');
+            } else {
+              // First run - initialize
+              previousFirstMessageText = currentMessageText;
+            }
+
+            previousFirstConversation = firstConversation;
+
+            // Also check for new conversations added
+            let addedCount = 0;
+            mutations.forEach(mutation => {
+              mutation.addedNodes.forEach(node => {
+                if (node.nodeType === 1 && node.getAttribute('role') === 'row') {
+                  addedCount++;
+                  console.log('[Messengerify] 📬 New conversation element added');
+                  handleNewMessage(node);
+                }
+              });
+            });
+
+            if (addedCount === 0) {
+              console.log('[Messengerify] No new row elements detected in mutations');
+            }
+          });
+
+          observer.observe(conversationList, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            characterDataOldValue: true
+          });
+
+          console.log('[Messengerify] 🎯 Message observer active');
+
+          // Expose function to manually check for messages
+          window.forceCheckMessages = function() {
+            console.log('[Messengerify] 🔍 Manually checking for new messages...');
+            const firstConv = conversationList.querySelector('[role="row"]');
+            if (firstConv) {
+              handleNewMessage(firstConv);
+            } else {
+              console.log('[Messengerify] ❌ No conversations found');
+            }
+          };
+        }
+
+        // Start observing after a delay to let the page load
+        setTimeout(setupMessageObserver, 3000);
 
         // Expose utility function to view stored notifications
         window.viewNotifications = function() {
+          console.log('[Messengerify] ========================================');
+          console.log('[Messengerify] 📋 VIEWING STORED NOTIFICATIONS');
+          console.log('[Messengerify] 🔍 Checking localStorage directly...');
+          const direct = localStorage.getItem('messengerify_notifications');
+          console.log('[Messengerify] 🔍 Direct localStorage read:', direct);
           const notifications = getStoredNotifications();
-          console.log('[Messengerify] Stored notifications (' + notifications.length + '):');
+          console.log('[Messengerify] Total count:', notifications.length);
+          console.log('[Messengerify] ========================================');
           console.table(notifications);
           return notifications;
         };
 
         // Expose utility function to clear stored notifications
         window.clearNotifications = function() {
+          const count = getStoredNotifications().length;
           localStorage.removeItem('messengerify_notifications');
-          console.log('[Messengerify] All notifications cleared');
+          console.log('[Messengerify] ========================================');
+          console.log('[Messengerify] 🗑️  CLEARED', count, 'NOTIFICATIONS');
+          console.log('[Messengerify] ========================================');
         };
 
-        console.log('[Messengerify] Type viewNotifications() to see stored notifications');
-        console.log('[Messengerify] Type clearNotifications() to clear all stored notifications');
+        // Expose test function to inspect the conversation list
+        window.testMessageDetection = function() {
+          console.log('[Messengerify] ========================================');
+          console.log('[Messengerify] 🧪 TESTING MESSAGE DETECTION');
+          console.log('[Messengerify] ========================================');
+
+          const conversationList = document.querySelector('[role="navigation"] [role="grid"]') ||
+                                   document.querySelector('[aria-label*="Chats"] [role="grid"]') ||
+                                   document.querySelector('[role="grid"]');
+
+          if (!conversationList) {
+            console.error('[Messengerify] ❌ Conversation list not found');
+            return;
+          }
+
+          console.log('[Messengerify] ✅ Conversation list found:', conversationList);
+
+          const conversations = conversationList.querySelectorAll('[role="row"]');
+          console.log('[Messengerify] Found', conversations.length, 'conversations');
+
+          if (conversations.length > 0) {
+            console.log('[Messengerify] First conversation data:');
+            const firstConv = conversations[0];
+            const data = extractMessageData(firstConv);
+            console.table(data);
+          }
+        };
+
+        // Expose test function to manually save a test notification
+        window.testNotification = function() {
+          console.log('[Messengerify] ========================================');
+          console.log('[Messengerify] 🧪 SAVING TEST NOTIFICATION');
+          console.log('[Messengerify] ========================================');
+
+          const testData = {
+            person: 'Test User',
+            content: 'This is a test notification message',
+            time: new Date().toISOString(),
+            timeLabel: 'Just now'
+          };
+
+          saveNotification(testData);
+          console.log('[Messengerify] ✅ Test notification saved (total:', getStoredNotifications().length, ')');
+        };
+
+        console.log('[Messengerify] ========================================');
+        console.log('[Messengerify] 📌 Available commands:');
+        console.log('[Messengerify]   - testMessageDetection() - Check if conversation list is detected');
+        console.log('[Messengerify]   - forceCheckMessages() - Manually check and capture the first message');
+        console.log('[Messengerify]   - testNotification() - Save a test notification to localStorage');
+        console.log('[Messengerify]   - viewNotifications() - View all stored notifications');
+        console.log('[Messengerify]   - clearNotifications() - Clear all stored notifications');
+        console.log('[Messengerify] ========================================');
       })();
     `);
   });
