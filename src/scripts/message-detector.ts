@@ -97,12 +97,38 @@ export function getMessageDetectorScript(): string {
     }
   }
 
+  // Validate message content
+  function isValidMessageContent(content) {
+    if (!content || content.trim().length === 0) {
+      return false;
+    }
+
+    // Filter out messages with only special characters/symbols
+    const onlySpecialChars = /^[^a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF\u4E00-\u9FFF\u3040-\u309F\u30A0-\u30FF]+$/.test(content);
+    if (onlySpecialChars) {
+      return false;
+    }
+
+    // Filter out very short messages (likely UI artifacts)
+    if (content.trim().length < 2) {
+      return false;
+    }
+
+    return true;
+  }
+
   // Handle new message detection
   function handleNewMessage(conversationElement) {
     const messageData = extractMessageData(conversationElement);
 
     if (!messageData || !messageData.person || !messageData.content) {
       return; // Skip invalid messages
+    }
+
+    // Validate message content
+    if (!isValidMessageContent(messageData.content)) {
+      console.log('[Messengerify] ⏭️  Skipping invalid content:', messageData.content);
+      return;
     }
 
     // Skip if we've already seen this message
