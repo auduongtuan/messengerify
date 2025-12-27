@@ -63,6 +63,89 @@ export function getMessageDetectorScript(): string {
   // Track already-seen messages to avoid duplicates
   const seenMessages = new Set();
 
+  // Extract conversation ID from conversation element
+  function extractConversationId(conversationElement, personName) {
+    try {
+      // Method 1: Try to extract from link URL
+      const link = conversationElement.querySelector('a[href*="/t/"]');
+      if (link && link.href) {
+        const match = link.href.match(/\/t\/([^/?]+)/);
+        if (match && match[1]) {
+          console.log('[Messengerify] 🔍 Conversation ID from URL:', match[1]);
+          return match[1];
+        }
+      }
+
+      // Method 2: Try data attributes
+      const patterns = ['data-thread-id', 'data-conversation-id', 'data-message-thread-id', 'data-id'];
+      for (const pattern of patterns) {
+        const value = conversationElement.getAttribute(pattern);
+        if (value) {
+          console.log('[Messengerify] 🔍 Conversation ID from', pattern + ':', value);
+          return value;
+        }
+      }
+
+      // Check child elements for data attributes
+      const childWithData = conversationElement.querySelector('[data-thread-id], [data-conversation-id]');
+      if (childWithData) {
+        const dataId = childWithData.getAttribute('data-thread-id') ||
+                       childWithData.getAttribute('data-conversation-id');
+        if (dataId) {
+          console.log('[Messengerify] 🔍 Conversation ID from child element:', dataId);
+          return dataId;
+        }
+      }
+
+      // Method 3: Fallback - generate from person name
+      const fallbackId = 'person-' + personName.toLowerCase().replace(/\s+/g, '-');
+      console.log('[Messengerify] 🔍 Conversation ID (fallback):', fallbackId);
+      return fallbackId;
+    } catch (error) {
+      console.error('[Messengerify] Error extracting conversation ID:', error);
+      return 'person-' + personName.toLowerCase().replace(/\s+/g, '-');
+    }
+  }
+
+  // Detect media (photos/videos) in conversation element
+  function detectMediaInMessage(conversationElement) {
+    try {
+      const media = [];
+
+      // Detect photos - look for images with "Open photo" alt attribute
+      const photos = conversationElement.querySelectorAll('img[alt="Open photo"]');
+      photos.forEach(img => {
+        media.push({
+          type: 'photo',
+          url: img.src || img.getAttribute('src'),
+          timestamp: new Date().toISOString()
+        });
+      });
+
+      // Detect videos
+      const videos = conversationElement.querySelectorAll('video');
+      videos.forEach(video => {
+        const url = video.src || video.querySelector('source')?.src;
+        if (url) {
+          media.push({
+            type: 'video',
+            url: url,
+            timestamp: new Date().toISOString()
+          });
+        }
+      });
+
+      if (media.length > 0) {
+        console.log('[Messengerify] 📷 Detected', media.length, 'media item(s):', media);
+      }
+
+      return media.length > 0 ? media : undefined;
+    } catch (error) {
+      console.error('[Messengerify] Error detecting media:', error);
+      return undefined;
+    }
+  }
+
   // Extract message data from conversation element
   function extractMessageData(conversationElement) {
     try {
@@ -80,15 +163,26 @@ export function getMessageDetectorScript(): string {
       const timeElement = conversationElement.querySelector('span[aria-label]');
       const timeLabel = timeElement ? timeElement.getAttribute('aria-label') : '';
 
-      // Create a unique identifier for this message
-      const messageId = person + '|' + content + '|' + timeLabel;
+      // Extract conversation ID
+      const conversationId = extractConversationId(conversationElement, person);
+
+      // Generate unique message ID
+      const timestamp = new Date().toISOString();
+      const randomPart = Math.random().toString(36).substr(2, 9);
+      const messageId = 'msg-' + timestamp + '-' + randomPart;
+
+      // Detect media
+      const media = detectMediaInMessage(conversationElement);
 
       return {
         person,
         content,
-        time: new Date().toISOString(),
+        time: timestamp,
         timeLabel,
+        conversationId,
+        conversationName: person,
         messageId,
+        media,
         element: conversationElement
       };
     } catch (error) {
@@ -149,20 +243,29 @@ export function getMessageDetectorScript(): string {
     console.log('[Messengerify] Person:', messageData.person);
     console.log('[Messengerify] Content:', messageData.content);
     console.log('[Messengerify] Time:', messageData.timeLabel);
+    console.log('[Messengerify] Conversation ID:', messageData.conversationId);
+    console.log('[Messengerify] Message ID:', messageData.messageId);
+    if (messageData.media) {
+      console.log('[Messengerify] Media:', messageData.media.length, 'item(s)');
+    }
     console.log('[Messengerify] ========================================');
 
-    // Save notification
+    // Save notification with new structure
     const notificationData = {
       person: messageData.person,
       content: messageData.content,
       time: messageData.time,
-      timeLabel: messageData.timeLabel
+      timeLabel: messageData.timeLabel,
+      conversationId: messageData.conversationId,
+      conversationName: messageData.conversationName,
+      messageId: messageData.messageId,
+      media: messageData.media
     };
 
     saveNotification(notificationData);
     console.log('[Messengerify] Message saved to localStorage (total:', getStoredNotifications().length, ')');
 
-    // Emit custom event for photo detection
+    // Emit custom event for photo detection and UI updates
     const event = new CustomEvent('messengerify:message', {
       detail: {
         ...notificationData,

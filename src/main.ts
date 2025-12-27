@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import { checkForUpdates, downloadUpdate } from './updater';
 import { getMessageDetectorScript } from './scripts/message-detector';
 import { getPhotoDetectorScript } from './scripts/photo-detector';
+import { getMessageBrowserScript } from './scripts/message-browser';
 import { initializeDownloadHandler, startDownloadPolling } from './download-handler';
 
 // Enable hot reload in development
@@ -258,12 +259,12 @@ function createWindow(): void {
 
   // Add draggable area at the top and hide feed section
   win.webContents.on('did-finish-load', () => {
-    // Load and inject custom CSS
-    const customCSS = fs.readFileSync(
-      path.join(__dirname, 'styles/messenger-custom.css'),
+    // Load and inject combined CSS
+    const combinedCSS = fs.readFileSync(
+      path.join(__dirname, 'styles/combined.css'),
       'utf-8'
     );
-    win.webContents.insertCSS(customCSS);
+    win.webContents.insertCSS(combinedCSS);
 
     // Hide feed section (parent parent parent of section[role="feed"]) and element before it
     win.webContents.executeJavaScript(`
@@ -304,6 +305,9 @@ function createWindow(): void {
 
     // Inject photo detection script
     win.webContents.executeJavaScript(getPhotoDetectorScript());
+
+    // Inject message browser script
+    win.webContents.executeJavaScript(getMessageBrowserScript());
   });
 
   // Initialize download handler

@@ -4,12 +4,15 @@
   "author": "",
   "main": "dist/main.js",
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.2.1",
     "@types/node": "^25.0.0",
     "electron": "^39.2.6",
     "electron-builder": "^26.0.12",
     "electron-reloader": "^1.2.3",
+    "svelte": "^5.46.1",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
   },
   "build": {
     "appId": "com.messengerify.app",
@@ -75,7 +78,8 @@
   "license": "MIT",
   "productName": "Messengerify",
   "scripts": {
-    "compile": "tsc && cp -r src/styles dist/styles",
+    "compile": "tsc && npm run build:svelte && mkdir -p dist/styles && cat src/styles/*.css > dist/styles/combined.css",
+    "build:svelte": "vite build",
     "start": "npm run compile && electron .",
     "dev": "npm run compile && electron .",
     "build": "npm run compile && electron-builder",

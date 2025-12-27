@@ -4,15 +4,18 @@ import * as fs from 'fs';
 import electronDl from 'electron-dl';
 
 /**
- * Photo download metadata stored temporarily
+ * Media download metadata stored temporarily
  */
-interface PhotoDownloadMetadata {
+interface MediaDownloadMetadata {
   person: string;
   timestamp: string;
+  messageId: string;      // Link to message in localStorage
+  mediaIndex: number;     // Index in media array
+  type: 'photo' | 'video';
 }
 
 // Store metadata for downloads in progress
-const downloadMetadata = new Map<string, PhotoDownloadMetadata>();
+const downloadMetadata = new Map<string, MediaDownloadMetadata>();
 
 /**
  * Initialize download handler with electron-dl
@@ -36,7 +39,8 @@ export function initializeDownloadHandler(window: BrowserWindow): void {
 
     if (metadata) {
       // Use custom filename from metadata
-      const filename = `${metadata.person}-${metadata.timestamp}.jpg`;
+      const extension = metadata.type === 'video' ? 'mp4' : 'jpg';
+      const filename = `${metadata.person}-${metadata.timestamp}.${extension}`;
       const downloadPath = path.join(app.getPath('downloads'), 'Messengerify');
 
       // Ensure directory exists
@@ -54,15 +58,50 @@ export function initializeDownloadHandler(window: BrowserWindow): void {
       downloadMetadata.delete(url);
 
       // Handle download completion
-      item.once('done', (event, state) => {
+      item.once('done', async (event, state) => {
         if (state === 'completed') {
           console.log('[Messengerify] ✅ Download completed:', filename);
 
+          // Update localStorage with download path
+          try {
+            await window.webContents.executeJavaScript(`
+              (function() {
+                try {
+                  const messages = JSON.parse(localStorage.getItem('messengerify_notifications') || '[]');
+                  const message = messages.find(m => m.messageId === '${metadata.messageId}');
+
+                  if (message && message.media && message.media[${metadata.mediaIndex}]) {
+                    message.media[${metadata.mediaIndex}].downloadPath = '${fullPath.replace(/\\/g, '\\\\')}';
+                    localStorage.setItem('messengerify_notifications', JSON.stringify(messages));
+
+                    // Emit event for UI update
+                    window.dispatchEvent(new CustomEvent('messengerify:media-downloaded', {
+                      detail: {
+                        messageId: '${metadata.messageId}',
+                        mediaIndex: ${metadata.mediaIndex},
+                        filePath: '${fullPath.replace(/\\/g, '\\\\')}'
+                      }
+                    }));
+
+                    console.log('[Messengerify] ✅ Updated localStorage with download path');
+                  } else {
+                    console.error('[Messengerify] ❌ Message not found in localStorage:', '${metadata.messageId}');
+                  }
+                } catch (error) {
+                  console.error('[Messengerify] ❌ Error updating localStorage:', error);
+                }
+              })();
+            `);
+          } catch (error) {
+            console.error('[Messengerify] ❌ Error executing localStorage update:', error);
+          }
+
           // Show notification
           if (Notification.isSupported()) {
+            const mediaType = metadata.type === 'video' ? 'Video' : 'Photo';
             new Notification({
-              title: 'Photo Downloaded',
-              body: `Downloaded photo from ${metadata.person}`,
+              title: `${mediaType} Downloaded`,
+              body: `Downloaded ${metadata.type} from ${metadata.person}`,
             }).show();
           }
         } else {
@@ -70,9 +109,10 @@ export function initializeDownloadHandler(window: BrowserWindow): void {
 
           // Show error notification
           if (Notification.isSupported()) {
+            const mediaType = metadata.type === 'video' ? 'video' : 'photo';
             new Notification({
               title: 'Download Failed',
-              body: `Failed to download photo from ${metadata.person}`,
+              body: `Failed to download ${mediaType} from ${metadata.person}`,
             }).show();
           }
         }
@@ -110,6 +150,9 @@ export async function checkForDownloadRequests(window: BrowserWindow): Promise<v
       downloadMetadata.set(request.url, {
         person: request.person,
         timestamp: request.timestamp,
+        messageId: request.messageId,
+        mediaIndex: request.mediaIndex,
+        type: request.type || 'photo',  // Default to photo for backwards compat
       });
 
       // Trigger download

@@ -113,52 +113,46 @@ export function getPhotoDetectorScript(): string {
     }
   }
 
-  // Handle photo message detection
-  async function handlePhotoMessage(messageData) {
+  // Handle media message detection
+  function handleMediaMessage(messageData) {
     console.log('[Messengerify] ========================================');
-    console.log('[Messengerify] 📸 PHOTO MESSAGE DETECTED');
+    console.log('[Messengerify] 📸 MEDIA MESSAGE DETECTED');
     console.log('[Messengerify] From:', messageData.person);
-    console.log('[Messengerify] Content:', messageData.content);
+    console.log('[Messengerify] Message ID:', messageData.messageId);
+    console.log('[Messengerify] Media items:', messageData.media ? messageData.media.length : 0);
     console.log('[Messengerify] ========================================');
 
     try {
-      // Navigate to the conversation
-      const navigated = await navigateToConversation(messageData.element);
-      if (!navigated) {
-        console.error('[Messengerify] ❌ Failed to navigate to conversation');
-        return;
-      }
-
-      // Find the latest image
-      const imageUrl = await findLatestImage();
-      if (!imageUrl) {
-        console.error('[Messengerify] ❌ No image URL found');
-        return;
-      }
-
-      // Queue download request for main process to poll
-      console.log('[Messengerify] 📥 Queueing download request...');
-
-      // Create a sanitized timestamp
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const sanitizedPerson = messageData.person.replace(/[^a-zA-Z0-9]/g, '');
-
       // Initialize download queue if it doesn't exist
       if (!window.__messengerifyDownloadQueue) {
         window.__messengerifyDownloadQueue = [];
       }
 
-      // Add to download queue
-      window.__messengerifyDownloadQueue.push({
-        url: imageUrl,
-        person: sanitizedPerson,
-        timestamp: timestamp
+      // Queue downloads for each media item
+      messageData.media.forEach((item, index) => {
+        if (item.type === 'photo' || item.type === 'video') {
+          // Create a sanitized timestamp
+          const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+          const sanitizedPerson = messageData.person.replace(/[^a-zA-Z0-9]/g, '');
+
+          // Add to download queue with message linkage
+          window.__messengerifyDownloadQueue.push({
+            url: item.url,
+            messageId: messageData.messageId,
+            mediaIndex: index,
+            person: sanitizedPerson,
+            timestamp: timestamp,
+            type: item.type
+          });
+
+          console.log(\`[Messengerify] 📥 Queued \${item.type} download (index: \${index})\`);
+        }
       });
 
-      console.log('[Messengerify] ✅ Download request queued');
+      console.log('[Messengerify] ✅ All media downloads queued');
       console.log('[Messengerify] Queue length:', window.__messengerifyDownloadQueue.length);
     } catch (error) {
-      console.error('[Messengerify] ❌ Error handling photo message:', error);
+      console.error('[Messengerify] ❌ Error handling media message:', error);
     }
   }
 
@@ -166,9 +160,14 @@ export function getPhotoDetectorScript(): string {
   window.addEventListener('messengerify:message', (event) => {
     const messageData = event.detail;
 
-    // Check if this is a photo message
-    if (isPhotoMessage(messageData.content)) {
-      handlePhotoMessage(messageData);
+    // Check if message has media
+    if (messageData.media && messageData.media.length > 0) {
+      handleMediaMessage(messageData);
+    }
+    // Fallback: check if this is a photo message by content
+    else if (isPhotoMessage(messageData.content)) {
+      console.log('[Messengerify] ⚠️  Photo message detected by content but no media found');
+      console.log('[Messengerify] This may indicate media detection failed');
     }
   });
 
