@@ -1,10 +1,9 @@
-import { app, BrowserWindow, screen, shell, Menu, clipboard, dialog } from 'electron';
+import { app, BrowserWindow, screen, shell, Menu, clipboard, dialog, ipcMain } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import { checkForUpdates, downloadUpdate } from './updater';
 import { getMessageDetectorScript } from './scripts/message-detector';
 import { getPhotoDetectorScript } from './scripts/photo-detector';
-import { getMessageBrowserScript } from './scripts/message-browser';
 import { initializeDownloadHandler, startDownloadPolling } from './download-handler';
 
 // Enable hot reload in development
@@ -17,6 +16,22 @@ if (!app.isPackaged) {
   const userDataPath = app.getPath('userData');
   app.setPath('userData', `${userDataPath}-dev`);
   console.log('Development mode: Using separate userData directory');
+}
+
+// IPC handler for opening downloaded files
+ipcMain.handle('open-file', async (event, filePath) => {
+  if (fs.existsSync(filePath)) {
+    shell.showItemInFolder(filePath);
+    return { success: true };
+  } else {
+    return { success: false, error: 'File not found' };
+  }
+});
+
+// Function to read Svelte bundle
+function getSvelteBrowserScript(): string {
+  const bundlePath = path.join(__dirname, 'scripts/message-browser.bundle.js');
+  return fs.readFileSync(bundlePath, 'utf-8');
 }
 
 // Single instance lock - prevent multiple instances from running
@@ -306,8 +321,8 @@ function createWindow(): void {
     // Inject photo detection script
     win.webContents.executeJavaScript(getPhotoDetectorScript());
 
-    // Inject message browser script
-    win.webContents.executeJavaScript(getMessageBrowserScript());
+    // Inject Svelte message browser
+    win.webContents.executeJavaScript(getSvelteBrowserScript());
   });
 
   // Initialize download handler
