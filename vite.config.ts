@@ -4,7 +4,8 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 export default defineConfig({
   plugins: [svelte()],
   build: {
-    outDir: 'dist/scripts',
+    outDir: 'dist/bundles',
+    emptyOutDir: true,
     lib: {
       entry: 'src/components/MessageBrowser.svelte',
       name: 'MessageBrowser',

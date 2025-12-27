@@ -30,7 +30,7 @@ ipcMain.handle('open-file', async (event, filePath) => {
 
 // Function to read Svelte bundle
 function getSvelteBrowserScript(): string {
-  const bundlePath = path.join(__dirname, 'scripts/message-browser.bundle.js');
+  const bundlePath = path.join(__dirname, 'bundles/message-browser.bundle.js');
   return fs.readFileSync(bundlePath, 'utf-8');
 }
 
