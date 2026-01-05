@@ -35,6 +35,13 @@
     const last = conv.messages[conv.messages.length - 1];
     return last.content || 'sent media';
   }
+
+  function handleConversationKeydown(e: KeyboardEvent, conversationId: string) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      selectConversation(conversationId);
+    }
+  }
 </script>
 
 <div class="conversation-list">
@@ -48,7 +55,10 @@
       <div
         class="conversation-item"
         class:selected={$selectedConversation === conv.id}
+        role="button"
+        tabindex="0"
         on:click={() => selectConversation(conv.id)}
+        on:keydown={(e) => handleConversationKeydown(e, conv.id)}
       >
         <div class="avatar">{getInitials(conv.name)}</div>
         <div class="conversation-info">

@@ -31,7 +31,12 @@ ipcMain.handle('open-file', async (event, filePath) => {
 // Function to read Svelte bundle
 function getSvelteBrowserScript(): string {
   const bundlePath = path.join(__dirname, 'bundles/message-browser.bundle.js');
-  return fs.readFileSync(bundlePath, 'utf-8');
+  const bundleCode = fs.readFileSync(bundlePath, 'utf-8');
+
+  // Log that we're about to inject
+  console.log('[Messengerify] Bundle loaded, size:', bundleCode.length, 'bytes');
+
+  return bundleCode;
 }
 
 // Single instance lock - prevent multiple instances from running
@@ -322,7 +327,15 @@ function createWindow(): void {
     win.webContents.executeJavaScript(getPhotoDetectorScript());
 
     // Inject Svelte message browser
-    win.webContents.executeJavaScript(getSvelteBrowserScript());
+    console.log('[Messengerify] Injecting message browser bundle...');
+    win.webContents.executeJavaScript(getSvelteBrowserScript())
+      .then(() => {
+        console.log('[Messengerify] Message browser bundle injected successfully');
+      })
+      .catch(err => {
+        console.error('[Messengerify] Failed to inject Svelte bundle:', err);
+        console.error('[Messengerify] Error details:', err.message);
+      });
   });
 
   // Initialize download handler
@@ -345,8 +358,8 @@ function createWindow(): void {
     }
   });
 
-  // Uncomment to open dev tools by default
-  // win.webContents.openDevTools();
+  // Open dev tools to debug bundle injection
+  win.webContents.openDevTools();
 }
 
 app.whenReady().then(() => {

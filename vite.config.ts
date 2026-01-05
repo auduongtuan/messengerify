@@ -7,7 +7,7 @@ export default defineConfig({
     outDir: 'dist/bundles',
     emptyOutDir: true,
     lib: {
-      entry: 'src/components/MessageBrowser.svelte',
+      entry: 'src/components/init.ts',
       name: 'MessageBrowser',
       formats: ['iife'],
       fileName: () => 'message-browser.bundle.js'

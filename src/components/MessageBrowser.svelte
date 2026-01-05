@@ -32,6 +32,15 @@
     }
   }
 
+  function handleBackdropKeydown(e: KeyboardEvent) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      close();
+    }
+  }
+
+  // Expose toggle function for external access
+  export { toggle };
+
   onMount(() => {
     // Load messages from localStorage
     initializeMessages();
@@ -66,10 +75,24 @@
 </script>
 
 {#if isOpen}
-  <div class="messengerify-backdrop" on:click={handleBackdropClick}>
-    <div class="messengerify-modal" on:click|stopPropagation>
+  <div
+    class="messengerify-backdrop"
+    role="button"
+    tabindex="0"
+    on:click={handleBackdropClick}
+    on:keydown={handleBackdropKeydown}
+  >
+    <div
+      class="messengerify-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="messengerify-title"
+      tabindex="-1"
+      on:click|stopPropagation
+      on:keydown={(e) => e.key === 'Escape' && close()}
+    >
       <div class="messengerify-header">
-        <h2 class="messengerify-title">Messages</h2>
+        <h2 id="messengerify-title" class="messengerify-title">Messages</h2>
         <input
           class="messengerify-search"
           type="text"
